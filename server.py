@@ -118,7 +118,9 @@ def handler(database):
         def do_GET(self):
             if self.path in ('/','/app.js','/style.css'):
                 name={'/':'index.html','/app.js':'app.js','/style.css':'style.css'}[self.path]
-                payload=(ROOT/'static'/name).read_bytes()
+                asset_dir=ROOT/'static'
+                if not (asset_dir/name).is_file(): asset_dir=asset_dir/'static'
+                payload=(asset_dir/name).read_bytes()
                 self.send_response(200)
                 self.send_header('Content-Type',{'/':'text/html','/app.js':'text/javascript','/style.css':'text/css'}[self.path])
                 self.send_header('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'")

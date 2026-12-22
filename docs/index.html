@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Probability Ledger · Forecast lab</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header><strong>Probability Ledger</strong><span>Forecast lab / 01</span></header>
+  <h1>How good was the forecast?</h1>
+  <p>Move a probability or change a result. Try giving trial 2 a 90% chance, then switch its outcome to see the cost of a confident miss.</p>
+  <div class="layout">
+    <section aria-labelledby="trials">
+      <div class="head"><h2 id="trials">Synthetic trials</h2><button id="reset">Reset trials</button></div>
+      <div class="row key" aria-hidden="true"><span>ID</span><span>Probability</span><span>Outcome</span><span>Error²</span></div>
+      <div id="cases"></div>
+      <p>Each resolved trial contributes its squared error. With a 30% forecast and a success, (0.30 − 1)² = 0.49. Pending trials stay out of the average.</p>
+    </section>
+    <section aria-labelledby="summary">
+      <h2 id="summary">Brier score</h2>
+      <div role="status" aria-atomic="true"><strong id="score"></strong><div id="count"></div></div>
+      <p>Lower is better. A score of 0 means every resolved forecast was exactly right.</p>
+      <h2>Reliability by probability</h2>
+      <table>
+        <thead><tr><th>Range</th><th>Cases</th><th>Mean</th><th>Observed</th></tr></thead>
+        <tbody id="bins"></tbody>
+      </table>
+      <p>Compare the mean forecast with the share of successes. A boundary belongs to the higher range. The last range includes 100%. These few trials cannot establish calibration.</p>
+    </section>
+  </div>
+  <footer>This sandbox uses synthetic data in this tab only. Reload to start over. The <a href="https://github.com/ankushsingh21123-blip/probability-ledger">Python ledger</a> keeps saved forecasts and outcomes fixed.</footer>
+</main>
+<script src="lab.js"></script>
+</html>

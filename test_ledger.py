@@ -1,5 +1,4 @@
 import json
-import math
 import os
 import sqlite3
 import tempfile
@@ -35,7 +34,7 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(Problem) as result:self.add(probability=.4)
         self.assertEqual(result.exception.status,409)
     def test_invalid_probabilities(self):
-        for p in [True,-.1,1.1,float('nan'),float('inf'),'0.5',None]:
+        for p in [True,-.1,1.1,10**500,float('nan'),float('inf'),'0.5',None]:
             with self.subTest(p=p),self.assertRaises(Problem):self.add(probability=p)
     def test_shape_and_empty_values(self):
         for data in [[],{}, {**self.sample,'extra':1},{**self.sample,'question':' '},{**self.sample,'model':'x'*81}]:
@@ -67,6 +66,16 @@ class LedgerTests(unittest.TestCase):
     def test_no_score_for_unresolved(self):
         self.add();result=scores(self.db)
         self.assertIsNone(result['brier']);self.assertEqual(result['pending'],1)
+    def test_scores_use_one_consistent_snapshot(self):
+        identifier=self.add()
+        self.add('pending')
+        add_outcome(self.db,identifier,{'outcome':1,'source':'synthetic'})
+        queries=[]
+        self.db.set_trace_callback(queries.append)
+        result=scores(self.db)
+        self.assertEqual((result['resolved'],result['pending']),(1,1))
+        self.assertAlmostEqual(result['brier'],.04)
+        self.assertEqual(len(queries),1)
     def test_isolated_databases(self):
         self.add();other=connect(os.path.join(self.tmp.name,'other.db'))
         self.assertEqual(rows(other),[]);other.close()
@@ -78,14 +87,17 @@ class LedgerTests(unittest.TestCase):
             request=urllib.request.Request(base+'/api/forecasts',data=json.dumps(self.sample).encode(),headers={'Content-Type':'application/json','Idempotency-Key':'http-one'})
             with urllib.request.urlopen(request) as response:self.assertEqual(response.status,201)
             with urllib.request.urlopen(request) as response:self.assertEqual(response.status,200)
+            invalid=urllib.request.Request(base+'/api/forecasts',data=json.dumps({**self.sample,'probability':10**500}).encode(),headers={'Content-Type':'application/json','Idempotency-Key':'invalid'})
+            with self.assertRaises(urllib.error.HTTPError) as bad:urllib.request.urlopen(invalid)
+            with bad.exception as response:self.assertEqual(response.code,400)
             with urllib.request.urlopen(base+'/api/forecasts') as response:self.assertEqual(len(json.load(response)),1)
             os.environ['DEMO_READ_ONLY']='true'
             with self.assertRaises(urllib.error.HTTPError) as readonly:urllib.request.urlopen(request)
-            self.assertEqual(readonly.exception.code,403)
+            with readonly.exception as response:self.assertEqual(response.code,403)
             os.environ['DEMO_READ_ONLY']='false'
             request=urllib.request.Request(base+'/api/forecasts',data=b'{}',headers={'Content-Type':'application/json','Sec-Fetch-Site':'cross-site'})
             with self.assertRaises(urllib.error.HTTPError) as result:urllib.request.urlopen(request)
-            self.assertEqual(result.exception.code,403)
+            with result.exception as response:self.assertEqual(response.code,403)
         finally:server.shutdown();server.server_close();thread.join()
 
 if __name__=='__main__':unittest.main(verbosity=2)

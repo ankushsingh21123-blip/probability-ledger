@@ -1,10 +1,10 @@
 """Probability Ledger: synthetic forecast audit service, Python standard library only."""
 import hashlib
 import json
-import math
 import os
 import sqlite3
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -49,7 +49,7 @@ def add_forecast(db, data, key):
     if set(data) != {'question', 'probability', 'model', 'evidence'}:
         raise Problem(400, 'Expected question, probability, model and evidence only')
     p = data['probability']
-    if isinstance(p, bool) or not isinstance(p, (float, int)) or not math.isfinite(p) or not 0 <= p <= 1:
+    if isinstance(p, bool) or not isinstance(p, (float, int)) or not 0 <= p <= 1:
         raise Problem(400, 'probability must be a finite number from 0 to 1')
     clean = {k: text(data, k, 500 if k != 'model' else 80) for k in ['question','model','evidence']}
     clean['probability'] = float(p)
@@ -94,14 +94,15 @@ def rows(db):
     return [dict(r) for r in db.execute('SELECT f.id,f.question,f.probability,f.model,f.created,f.evidence,o.outcome,o.source,o.recorded FROM forecasts f LEFT JOIN outcomes o ON o.forecast_id=f.id ORDER BY f.created DESC,f.id')]
 
 def scores(db):
-    resolved = [r for r in rows(db) if r['outcome'] is not None]
+    snapshot = db.execute('SELECT f.probability,o.outcome FROM forecasts f LEFT JOIN outcomes o ON o.forecast_id=f.id').fetchall()
+    resolved = [r for r in snapshot if r['outcome'] is not None]
     bins = []
     for index in range(5):
         sample = [r for r in resolved if min(int(r['probability']*5),4)==index]
         bins.append({'lower':index/5,'upper':(index+1)/5,'count':len(sample),
                      'mean_probability':sum(r['probability'] for r in sample)/len(sample) if sample else None,
                      'observed_rate':sum(r['outcome'] for r in sample)/len(sample) if sample else None})
-    return {'resolved':len(resolved),'pending':len(rows(db))-len(resolved),
+    return {'resolved':len(resolved),'pending':len(snapshot)-len(resolved),
       'brier':sum((r['probability']-r['outcome'])**2 for r in resolved)/len(resolved) if resolved else None,
       'bins':bins, 'caution':'Synthetic demonstration. Small bins do not establish model calibration. No real population claims.'}
 
@@ -125,7 +126,7 @@ def handler(database):
                 self.send_header('Content-Type',{'/':'text/html','/app.js':'text/javascript','/style.css':'text/css'}[self.path])
                 self.send_header('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'")
                 self.end_headers(); self.wfile.write(payload); return
-            with connect(database) as db:
+            with closing(connect(database)) as db:
                 if self.path=='/api/config': return self.reply(200,{'read_only':os.environ.get('DEMO_READ_ONLY','true').lower() != 'false'})
                 if self.path=='/api/forecasts': return self.reply(200,rows(db))
                 if self.path=='/api/scores': return self.reply(200,scores(db))
@@ -145,7 +146,7 @@ def handler(database):
                 if not 0<length<=8192: raise Problem(413,'Body must be 1 to 8192 bytes')
                 try: data=json.loads(self.rfile.read(length))
                 except (ValueError,UnicodeDecodeError): raise Problem(400,'Invalid JSON')
-                with connect(database) as db:
+                with closing(connect(database)) as db:
                     if self.path=='/api/forecasts':
                         identifier,created=add_forecast(db,data,self.headers.get('Idempotency-Key'))
                         return self.reply(201 if created else 200,{'id':identifier,'created':created})
@@ -160,7 +161,7 @@ def handler(database):
 
 if __name__=='__main__':
     database=os.environ.get('LEDGER_DB',str(ROOT/'ledger.sqlite3'))
-    with connect(database): pass
+    connect(database).close()
     server=ThreadingHTTPServer((os.environ.get('BIND','127.0.0.1'),int(os.environ.get('PORT','8080'))),handler(database))
     print('Local synthetic demo: http://127.0.0.1:'+str(server.server_port),flush=True)
     server.serve_forever()
